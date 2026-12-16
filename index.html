@@ -1124,7 +1124,7 @@ function getMonday(d){
   const dt=new Date(d); const day=dt.getDay(); const diff=(day===0?-6:1)-day;
   dt.setDate(dt.getDate()+diff); dt.setHours(0,0,0,0); return dt;
 }
-const PTSP_MULAI = '2026-11-06'; // PTSP mulai beroperasi — hari sebelum tanggal ini tidak dihitung di monitoring/rekap absensi
+const PTSP_MULAI = '2026-11-09'; // PTSP mulai beroperasi — hari sebelum tanggal ini tidak dihitung di monitoring/rekap absensi
 const SHIFT_ANCHOR_MONDAY = new Date(2026,9,5); // Senin 5 Oktober 2026 = awal Shift 1
 function isTrueFlag(v){
   if(v===true) return true;
@@ -1923,8 +1923,6 @@ function printReport(html, size, extraCss){
   Promise.all(imgs.map(im=> im.complete ? 0 : new Promise(r=>{ im.onload=r; im.onerror=r; }))).then(()=>setTimeout(()=>{ try{ window.print(); }catch(e){ toast('Pencetakan tidak didukung di perangkat ini.'); } }, 150));
 }
 /* ---------- Laporan harian 1 bulan & Rekap bulanan ---------- */
-// Penanda tangan rekap bulanan (opsional). Kosongkan nama -> garis titik-titik untuk ditulis tangan.
-const REKAP_TTD = { jabatan: '', nama: '' };
 function pilihFormat(btn, judul, opsi){
   document.querySelectorAll('.fmt-menu').forEach(m=>m.remove());
   const m=document.createElement('div'); m.className='fmt-menu';
@@ -2015,12 +2013,7 @@ function printRekapBulan(year, month){
   <table class="lp-table"><thead><tr><th style="width:30px">No</th><th style="width:120px">Hari, Tanggal</th><th style="width:40px">Shift</th><th style="width:150px">Petugas Piket</th><th style="width:78px">Waktu Piket (WIB)</th><th style="width:82px">Status Absensi</th><th style="width:52px">Pemohon</th><th>Output / Hasil Piket</th></tr></thead><tbody>
   ${R.days.map((x,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${esc(x.hari)}, ${esc(x.tanggal)}</td><td style="text-align:center">${esc(x.shift)}</td><td>${x.names.map(n=>esc(n)).join('<br>')||'-'}</td><td style="text-align:center">${esc(waktuPiket(x))}</td><td>${esc(statusAbsen(x))}</td><td style="text-align:center">${x.pemohon}${x.pemohon?`<br><small>(${x.offline} off / ${x.online} on)</small>`:''}</td><td>${x.output?esc(x.output).replace(/\n/g,'<br>'):'-'}</td></tr>`).join('')}
   </tbody></table>
-  <div style="display:flex;justify-content:flex-end;margin-top:26px;page-break-inside:avoid;break-inside:avoid">
-    <div style="text-align:center;min-width:300px">
-      <div>Pacitan, ${esc(R.tglTtd)}</div><div>Mengetahui,</div>${REKAP_TTD.jabatan?`<div>${esc(REKAP_TTD.jabatan)}</div>`:''}
-      <div style="height:64px"></div><div style="font-weight:700;${REKAP_TTD.nama?'text-decoration:underline':''}">${REKAP_TTD.nama?esc(REKAP_TTD.nama):'(.................................)'}</div>
-    </div>
-  </div>`;
+`;
   printReport(html, 'A4 landscape', 'font-size:10pt');
 }
 async function downloadRekapBulanWord(year, month){
@@ -2064,18 +2057,13 @@ async function downloadRekapBulanWord(year, month){
       cell(lines(x.output||'-'),COLS[7]) ]}));
     const tabel = new D.Table({ width:DX(W), columnWidths:COLS, layout:FIX, rows:[
       new D.TableRow({tableHeader:true, children: HEAD.map((h,i)=>cell(P(T(h,{bold:true}),{alignment:C}),COLS[i],{shading:shade}))}), ...dataRows ]});
-    const ttdLines = [P(T(`Pacitan, ${R.tglTtd}`),{alignment:C}), P(T('Mengetahui,'),{alignment:C})];
-    if(REKAP_TTD.jabatan) ttdLines.push(P(T(REKAP_TTD.jabatan),{alignment:C}));
-    ttdLines.push(P(T(''),{spacing:{after:1000}}), P(T(REKAP_TTD.nama||'(.................................)',{bold:true, underline: REKAP_TTD.nama?{}:undefined}),{alignment:C}));
-    const ttd = new D.Table({ width:DX(W), columnWidths:[9338,5500], layout:FIX, borders:noB, rows:[ new D.TableRow({cantSplit:true, children:[
-      new D.TableCell({borders:noB, width:DX(9338), children:[P(T(''))]}), new D.TableCell({borders:noB, width:DX(5500), children:ttdLines}) ]}) ]});
     const footer = new D.Footer({ children:[ new D.Paragraph({ tabStops:[{type:D.TabStopType.RIGHT, position:W}],
       border:{top:{style:D.BorderStyle.SINGLE, size:4, color:'999999', space:4}},
       children:[ T(FOOTER_DOK,{size:17, color:'555555'}), new D.TextRun({children:[new D.Tab(), waktuCetak()], font:F, size:17, color:'555555'}) ] }) ] });
     const doc = new D.Document({ sections:[{ properties:{ page:{ size:{width:11906, height:16838, orientation:D.PageOrientation.LANDSCAPE}, margin:{top:900, bottom:900, left:1000, right:1000, footer:450} } },
       footers:{ default: footer },
       children:[ ...judul, P(T(''),{spacing:{after:60}}), P([T('Periode: ',{bold:true}), T(R.label)]),
-        H('A. Ringkasan'), sumWrap, H('B. Rincian Harian dan Output Piket'), tabel, P(T(''),{spacing:{after:200}}), ttd ] }] });
+        H('A. Ringkasan'), sumWrap, H('B. Rincian Harian dan Output Piket'), tabel ] }] });
     const blob = await D.Packer.toBlob(doc);
     downloadBlob(blob, `Rekap_Bulanan_Piket_PTSP_${fileBulan(year, month)}.docx`);
     toast('Rekap bulanan (Word) berhasil dibuat.');
