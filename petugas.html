@@ -57,7 +57,7 @@
 @media (max-width:760px){.jd-grid{grid-template-columns:1fr}.jd-h{display:none}.jd-day.out{display:none}}
 .badge-online{display:inline-block;margin-left:6px;background:#e6f0fd;color:#1d4ed8;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;vertical-align:middle;}
 .hadir-note{font-size:13px;color:var(--sub);font-weight:600;}
-.lp-btns{white-space:nowrap;}
+.lp-btns{white-space:nowrap;}.mon-act{display:inline-flex;gap:10px;flex-wrap:wrap;}.fmt-menu{position:fixed;z-index:9999;background:#fff;border:1.5px solid #e0c4ca;border-radius:12px;box-shadow:0 10px 28px rgba(60,0,10,.22);padding:6px;min-width:210px;}.fmt-menu .fm-h{font-size:12px;font-weight:800;color:#7a1428;padding:6px 10px 4px;}.fmt-menu button{display:block;width:100%;text-align:left;background:#fff;border:none;border-radius:8px;padding:10px 12px;font-weight:700;font-size:14px;color:#3b0a14;cursor:pointer;}.fmt-menu button:hover{background:#fff6e2;}
 .mini-btn{background:#fff;border:1.5px solid var(--red);color:#7a1428;padding:5px 10px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;margin:2px;}
 .mini-btn:hover{background:var(--gold);}
 form.absen{display:flex;flex-direction:column;gap:12px;min-width:300px;}
@@ -503,6 +503,7 @@ function getMonday(d){
   const dt=new Date(d); const day=dt.getDay(); const diff=(day===0?-6:1)-day;
   dt.setDate(dt.getDate()+diff); dt.setHours(0,0,0,0); return dt;
 }
+const PTSP_MULAI = '2026-12-06'; // PTSP mulai beroperasi — hari sebelum tanggal ini tidak dihitung di monitoring/rekap absensi
 const SHIFT_ANCHOR_MONDAY = new Date(2026,9,5); // Senin 5 Oktober 2026 = awal Shift 1
 function isTrueFlag(v){
   if(v===true) return true;
@@ -599,6 +600,10 @@ function monitorHTML(){
     <label>Bulan:</label><select id="mMonth">${monthOpts}</select>
     <label>Tahun:</label><select id="mYear">${yearOpts}</select>
     <button type="button" id="mRefresh">🔄 Refresh Data</button>
+    <span class="mon-act">
+      <button type="button" id="mHarianBulan" title="Unduh laporan harian setiap hari kerja dalam bulan terpilih">📥 Laporan Harian 1 Bulan</button>
+      <button type="button" id="mRekapBulan" title="Rekap absensi, pemohon, dan output piket selama 1 bulan">📊 Rekap 1 Bulan</button>
+    </span>
   </div>
   <div id="mTableWrap"><p style="text-align:center;padding:4vh 0;">Memuat data...</p></div>`;
 }
@@ -639,13 +644,14 @@ function bindMonitor(){
     const month = parseInt(monthSel.value,10);
     const year = parseInt(yearSel.value,10);
     const [all, hadirAll] = await Promise.all([loadAllRecords(), loadHadir()]);
-    window.__monData = {all, hadir: hadirAll};
+    window.__monData = {all, hadir: hadirAll, month, year};
     const daysInMonth = new Date(year, month+1, 0).getDate();
     let rows = '';
     for(let d=1; d<=daysInMonth; d++){
       const target = new Date(year, month, d);
       const dow = target.getDay(); // 0=Minggu ... 6=Sabtu
       if(dow<1 || dow>5) continue; // hanya hari kerja Senin-Jumat
+      if(isoDate(target) < PTSP_MULAI) continue; // PTSP belum beroperasi
       const hari = DAYS[dow-1];
       const shift = getShiftForDate(target);
       const dateStr = target.toLocaleDateString('id-ID');
@@ -656,13 +662,31 @@ function bindMonitor(){
       const gantiBadge = isTrueFlag(match && match.ganti) ? `<span class="badge warn">Ganti Petugas</span>` : '';
       rows += `<tr><td>Shift ${shift}</td><td>${hari}<br><small>${dateStr}</small></td><td>${namaTampil}</td><td>${match?match.mulai:'-'}</td><td>${match?match.selesai:'-'}</td><td>${status}${gantiBadge}</td><td style="text-align:center"><b>${hadirAll.filter(h=>h.tanggal===isoDate(target)).length}</b></td><td class="lp-btns"><button type="button" class="mini-btn" onclick="downloadLaporanWord('${isoDate(target)}')">📄 Word</button><button type="button" class="mini-btn" onclick="printLaporan('${isoDate(target)}')">🖨️ PDF</button></td></tr>`;
     }
-    if(!rows) rows = '<tr><td colspan="8" style="text-align:center;">Tidak ada hari kerja pada bulan ini.</td></tr>';
+    if(!rows) rows = `<tr><td colspan="8" style="text-align:center;">${isoDate(new Date(year, month+1, 0)) < PTSP_MULAI ? 'PTSP belum beroperasi pada bulan ini (mulai '+tglSaja(PTSP_MULAI)+').' : 'Tidak ada hari kerja pada bulan ini.'}</td></tr>`;
     wrap.innerHTML = `<table class="monitor-table"><thead><tr><th>Shift</th><th>Hari / Tanggal</th><th>Nama Petugas</th><th>Mulai</th><th>Selesai</th><th>Status</th><th>Pemohon</th><th>Laporan Harian</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
-  monthSel.addEventListener('change', render);
-  yearSel.addEventListener('change', render);
-  document.getElementById('mRefresh').addEventListener('click', render);
-  render();
+  let ready = render();
+  const rerender = ()=>{ ready = render(); };
+  monthSel.addEventListener('change', rerender);
+  yearSel.addEventListener('change', rerender);
+  document.getElementById('mRefresh').addEventListener('click', rerender);
+  async function siap(){
+    await ready;
+    const d = window.__monData;
+    if(!d || d.month!==parseInt(monthSel.value,10) || d.year!==parseInt(yearSel.value,10)){ ready = render(); await ready; }
+    return {month: parseInt(monthSel.value,10), year: parseInt(yearSel.value,10)};
+  }
+  document.getElementById('mHarianBulan').addEventListener('click', function(){
+    pilihFormat(this, 'Laporan harian (1 file, 1 halaman per hari)', [
+      ['📄 Word (.docx)', async()=>{ const p=await siap(); downloadLaporanBulanWord(p.year, p.month); }],
+      ['🖨️ PDF / Cetak', async()=>{ const p=await siap(); printLaporanBulan(p.year, p.month); }] ]);
+  });
+  document.getElementById('mRekapBulan').addEventListener('click', function(){
+    pilihFormat(this, 'Rekap bulanan petugas piket', [
+      ['📄 Word (.docx)', async()=>{ const p=await siap(); downloadRekapBulanWord(p.year, p.month); }],
+      ['🖨️ PDF / Cetak', async()=>{ const p=await siap(); printRekapBulan(p.year, p.month); }],
+      ['📗 Excel (.xlsx)', async()=>{ const p=await siap(); downloadRekapBulanXlsx(p.year, p.month); }] ]);
+  });
 }
 function saveLocalLog(data){
   try{
@@ -790,7 +814,9 @@ const LAPORAN_CSS = `
 #printReport .lp-num span{min-width:14px;}
 #printReport .lp-ttd{display:flex;justify-content:space-around;margin-top:8px;text-align:center;page-break-inside:avoid;break-inside:avoid;}
 #printReport .lp-ttd .sp{height:64px;}
-#printReport .lp-ttd .nm{font-weight:700;text-decoration:underline;}`;
+#printReport .lp-ttd .nm{font-weight:700;text-decoration:underline;}
+#printReport .pg-break{break-after:page;page-break-after:always;height:0;}
+#printReport .rb-sum td{padding:3px 8px;}`;
 function logoSrc(){ const l=document.querySelector('header .logo'); return l ? l.src : ''; }
 function kopHTML(judul){
   return `<div class="lp-head"><div class="h1">${esc(judul)}</div><div class="h1">PELAYANAN TERINTEGRASI SATU PINTU</div><div class="h1">KOMISI PEMILIHAN UMUM KABUPATEN PACITAN</div></div>`;
@@ -854,12 +880,196 @@ function printReport(html, size, extraCss){
   const imgs=Array.from(div.querySelectorAll('img'));
   Promise.all(imgs.map(im=> im.complete ? 0 : new Promise(r=>{ im.onload=r; im.onerror=r; }))).then(()=>setTimeout(()=>{ try{ window.print(); }catch(e){ toast('Pencetakan tidak didukung di perangkat ini.'); } }, 150));
 }
-function printLaporan(iso){ printReport(laporanHTML(laporanData(iso)), 'A4 portrait'); }
-async function downloadLaporanWord(iso){
-  const L = laporanData(iso);
+/* ---------- Laporan harian 1 bulan & Rekap bulanan ---------- */
+// Penanda tangan rekap bulanan (opsional). Kosongkan nama -> garis titik-titik untuk ditulis tangan.
+const REKAP_TTD = { jabatan: '', nama: '' };
+function pilihFormat(btn, judul, opsi){
+  document.querySelectorAll('.fmt-menu').forEach(m=>m.remove());
+  const m=document.createElement('div'); m.className='fmt-menu';
+  m.innerHTML = `<div class="fm-h">${esc(judul)}</div>` + opsi.map((o,i)=>`<button type="button" data-i="${i}">${esc(o[0])}</button>`).join('');
+  document.body.appendChild(m);
+  const r=btn.getBoundingClientRect(), w=m.offsetWidth, h=m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(r.left, window.innerWidth-w-8)) + 'px';
+  m.style.top = (r.bottom+6+h > window.innerHeight ? Math.max(8, r.top-h-6) : r.bottom+6) + 'px';
+  const tutup = ()=>{ m.remove(); document.removeEventListener('mousedown', luar, true); document.removeEventListener('touchstart', luar, true); };
+  const luar = e=>{ if(!m.contains(e.target) && e.target!==btn) tutup(); };
+  setTimeout(()=>{ document.addEventListener('mousedown', luar, true); document.addEventListener('touchstart', luar, true); }, 0);
+  m.querySelectorAll('button').forEach(b=>b.addEventListener('click', ()=>{ tutup(); opsi[+b.dataset.i][1](); }));
+}
+// hari kerja (Senin–Jumat) dalam bulan, sampai hari ini
+function hariKerjaBulan(year, month){
+  const out=[], today=isoDate(new Date()), last=new Date(year, month+1, 0).getDate();
+  for(let d=1; d<=last; d++){
+    const dt=new Date(year, month, d), dow=dt.getDay(), iso=isoDate(dt);
+    if(dow>=1 && dow<=5 && iso<=today && iso>=PTSP_MULAI) out.push(iso);
+  }
+  return out;
+}
+function namaBulan(year, month){ return `${MONTHS_ID[month]} ${year}`; }
+function fileBulan(year, month){ return `${year}-${String(month+1).padStart(2,'0')}`; }
+function cekHariBulan(year, month){
+  const isos = hariKerjaBulan(year, month);
+  if(!isos.length) toast(isoDate(new Date(year, month+1, 0)) < PTSP_MULAI ? `PTSP belum beroperasi pada ${namaBulan(year, month)} (mulai ${tglSaja(PTSP_MULAI)}).` : `Belum ada hari kerja yang berjalan pada ${namaBulan(year, month)}.`);
+  return isos;
+}
+function printLaporanBulan(year, month){
+  const isos = cekHariBulan(year, month); if(!isos.length) return;
+  printReport(isos.map(iso=>laporanHTML(laporanData(iso))).join('<div class="pg-break"></div>'), 'A4 portrait');
+}
+async function downloadLaporanBulanWord(year, month){
+  const isos = cekHariBulan(year, month); if(!isos.length) return;
   try{
-    toast('Menyiapkan dokumen Word...');
+    toast(`Menyiapkan ${isos.length} laporan harian (Word)...`);
     await loadScript(LIB_DOCX);
+    const D = window.docx;
+    const sections = isos.map(iso=>{ const pt=laporanWordParts(laporanData(iso)); return { properties:{ page: LAP_PAGE }, footers:{ default: pt.footer }, children: pt.children }; });
+    const blob = await D.Packer.toBlob(new D.Document({ sections }));
+    downloadBlob(blob, `Laporan_Harian_Piket_PTSP_${fileBulan(year, month)}.docx`);
+    toast('Laporan harian 1 bulan berhasil dibuat.');
+  }catch(e){ console.warn(e); toast('Gagal membuat Word — periksa koneksi internet, atau pilih PDF.'); }
+}
+function rekapBulanData(year, month){
+  const d = window.__monData || {all:[], hadir:[]};
+  const days = hariKerjaBulan(year, month).map(iso=>{
+    const L = laporanData(iso), a = L.absen;
+    return { iso, hari:L.hari, tanggal:L.tanggal, shift:L.shift, names:L.names, sudah: !!a, ganti: !!(a && isTrueFlag(a.ganti)),
+      mulai: a ? (a.mulai||'') : '', selesai: a ? (a.selesai||'') : '', output: a && a.output ? String(a.output).trim() : '',
+      pemohon: L.rows.length, offline: L.rows.filter(r=>!isOnline(r)).length, online: L.rows.filter(isOnline).length, cnt: L.cnt };
+  });
+  const from0=`${fileBulan(year, month)}-01`, from = from0 < PTSP_MULAI ? PTSP_MULAI : from0, to=`${fileBulan(year, month)}-31`;
+  const pemohon = d.hadir.filter(r=>r.tanggal>=from && r.tanggal<=to).sort((a,b)=>(a.tanggal).localeCompare(b.tanggal) || urutNo(a)-urutNo(b));
+  const byJenis={}; pemohon.forEach(r=>{ const k=r.jenisLayanan||'-'; byJenis[k]=(byJenis[k]||0)+1; });
+  const st={'Selesai':0,'Sedang dalam proses PPID':0,'Lainnya':0,'Belum diisi':0}; pemohon.forEach(r=>{ st[r.status||'Belum diisi']=(st[r.status||'Belum diisi']||0)+1; });
+  const lastIso = days.length ? days[days.length-1].iso : from;
+  const mulaiDiBulanIni = PTSP_MULAI > `${fileBulan(year, month)}-01` && PTSP_MULAI.slice(0,7)===fileBulan(year, month);
+  return { year, month, label: namaBulan(year, month) + (mulaiDiBulanIni ? ` (PTSP beroperasi mulai ${tglSaja(PTSP_MULAI)})` : ''), days, pemohon, byJenis, st,
+    hariKerja: days.length, sudah: days.filter(x=>x.sudah).length, belum: days.filter(x=>!x.sudah).length, ganti: days.filter(x=>x.ganti).length,
+    total: pemohon.length, offline: pemohon.filter(r=>!isOnline(r)).length, online: pemohon.filter(isOnline).length,
+    tglTtd: tglSaja(lastIso) };
+}
+function rekapRingkas(R){
+  const rows = [['Hari kerja piket (s.d. hari ini)', R.hariKerja],['Sudah absen', R.sudah],['Belum absen', R.belum],['Ganti petugas', R.ganti],
+    ['Jumlah pemohon / penerima layanan', R.total],['   – Pelayanan offline (meja PTSP)', R.offline],['   – Pelayanan online', R.online],
+    ['Status: Selesai', R.st['Selesai']],['Status: Sedang dalam proses PPID', R.st['Sedang dalam proses PPID']],['Status: Lainnya', R.st['Lainnya']]];
+  if(R.st['Belum diisi']) rows.push(['Status belum diisi', R.st['Belum diisi']]);
+  return rows;
+}
+function rekapJenis(R){ return Object.entries(R.byJenis).sort((a,b)=>b[1]-a[1]); }
+function waktuPiket(x){ return x.sudah ? `${x.mulai||'-'} – ${x.selesai||'-'}` : '-'; }
+function statusAbsen(x){ return x.sudah ? ('Sudah absen' + (x.ganti?' (ganti petugas)':'')) : 'Belum absen'; }
+function printRekapBulan(year, month){
+  const isos = cekHariBulan(year, month); if(!isos.length) return;
+  const R = rekapBulanData(year, month);
+  const jenis = rekapJenis(R);
+  const html = `${kopHTML('REKAP BULANAN PETUGAS PIKET')}
+  <table class="lp-info"><tr><td>Periode</td><td>:</td><td>${esc(R.label)}</td></tr></table>
+  <h4>A. Ringkasan</h4>
+  <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
+    <table class="lp-table rb-sum" style="width:auto;min-width:46%"><tbody>${rekapRingkas(R).map(([k,v])=>`<tr><td>${esc(k).replace(/^ +/,m=>'&nbsp;'.repeat(m.length*2))}</td><td style="text-align:center;width:60px"><b>${v}</b></td></tr>`).join('')}</tbody></table>
+    <table class="lp-table rb-sum" style="width:auto;min-width:40%"><thead><tr><th>Jenis Layanan</th><th style="width:60px">Jumlah</th></tr></thead><tbody>
+      ${jenis.length ? jenis.map(([k,v])=>`<tr><td>${esc(k)}</td><td style="text-align:center">${v}</td></tr>`).join('') : '<tr><td colspan="2" style="text-align:center;font-style:italic">Tidak ada pemohon.</td></tr>'}</tbody></table>
+  </div>
+  <h4>B. Rincian Harian dan Output Piket</h4>
+  <table class="lp-table"><thead><tr><th style="width:30px">No</th><th style="width:120px">Hari, Tanggal</th><th style="width:40px">Shift</th><th style="width:150px">Petugas Piket</th><th style="width:78px">Waktu Piket (WIB)</th><th style="width:82px">Status Absensi</th><th style="width:52px">Pemohon</th><th>Output / Hasil Piket</th></tr></thead><tbody>
+  ${R.days.map((x,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${esc(x.hari)}, ${esc(x.tanggal)}</td><td style="text-align:center">${esc(x.shift)}</td><td>${x.names.map(n=>esc(n)).join('<br>')||'-'}</td><td style="text-align:center">${esc(waktuPiket(x))}</td><td>${esc(statusAbsen(x))}</td><td style="text-align:center">${x.pemohon}${x.pemohon?`<br><small>(${x.offline} off / ${x.online} on)</small>`:''}</td><td>${x.output?esc(x.output).replace(/\n/g,'<br>'):'-'}</td></tr>`).join('')}
+  </tbody></table>
+  <div style="display:flex;justify-content:flex-end;margin-top:26px;page-break-inside:avoid;break-inside:avoid">
+    <div style="text-align:center;min-width:300px">
+      <div>Pacitan, ${esc(R.tglTtd)}</div><div>Mengetahui,</div>${REKAP_TTD.jabatan?`<div>${esc(REKAP_TTD.jabatan)}</div>`:''}
+      <div style="height:64px"></div><div style="font-weight:700;${REKAP_TTD.nama?'text-decoration:underline':''}">${REKAP_TTD.nama?esc(REKAP_TTD.nama):'(.................................)'}</div>
+    </div>
+  </div>`;
+  printReport(html, 'A4 landscape', 'font-size:10pt');
+}
+async function downloadRekapBulanWord(year, month){
+  const isos = cekHariBulan(year, month); if(!isos.length) return;
+  const R = rekapBulanData(year, month);
+  try{
+    toast('Menyiapkan rekap bulanan (Word)...');
+    await loadScript(LIB_DOCX);
+    const D = window.docx, F='Arial';
+    const T = (text, o={}) => new D.TextRun(Object.assign({text: String(text==null?'':text), font:F, size:20}, o));
+    const P = (runs, o={}) => new D.Paragraph(Object.assign({children: Array.isArray(runs)?runs:[runs], spacing:{after:20}}, o));
+    const DX = w => ({size:w, type:D.WidthType.DXA});
+    const FIX = D.TableLayoutType.FIXED, C = D.AlignmentType.CENTER;
+    const NB = {style:D.BorderStyle.NONE, size:0, color:'FFFFFF'};
+    const noB = {top:NB,bottom:NB,left:NB,right:NB,insideHorizontal:NB,insideVertical:NB};
+    const B1 = {style:D.BorderStyle.SINGLE, size:6, color:'000000'};
+    const allB = {top:B1,bottom:B1,left:B1,right:B1};
+    const shade = {fill:'E9E1E3', type:D.ShadingType.CLEAR, color:'auto'};
+    const lines = (txt, o={}, po={}) => String(txt==null?'':txt).split('\n').map(l=>P(T(l,o),po));
+    const cell = (content, w, o={}) => new D.TableCell(Object.assign({children: Array.isArray(content)?content:[content], borders: allB, width:DX(w), margins:{top:50,bottom:50,left:80,right:80}}, o));
+    const W = 14838;
+    const judul = ['REKAP BULANAN PETUGAS PIKET','PELAYANAN TERINTEGRASI SATU PINTU','KOMISI PEMILIHAN UMUM KABUPATEN PACITAN']
+      .map(t=>P(T(t,{bold:true,size:24}),{alignment:C, spacing:{after:0}}));
+    const H = t => P(T(t,{bold:true,size:22}),{spacing:{before:200, after:100}});
+    const ring = new D.Table({ width:DX(6200), columnWidths:[5200,1000], layout:FIX, rows: rekapRingkas(R).map(([k,v])=> new D.TableRow({children:[
+      cell(P(T(k)),5200), cell(P(T(v,{bold:true}),{alignment:C}),1000) ]})) });
+    const jenis = rekapJenis(R);
+    const jt = new D.Table({ width:DX(7600), columnWidths:[6400,1200], layout:FIX, rows:[
+      new D.TableRow({tableHeader:true, children:[cell(P(T('Jenis Layanan',{bold:true}),{alignment:C}),6400,{shading:shade}), cell(P(T('Jumlah',{bold:true}),{alignment:C}),1200,{shading:shade})]}),
+      ...(jenis.length ? jenis.map(([k,v])=> new D.TableRow({children:[cell(P(T(k)),6400), cell(P(T(v),{alignment:C}),1200)]}))
+        : [new D.TableRow({children:[cell(P(T('Tidak ada pemohon.',{italics:true}),{alignment:C}),7600,{columnSpan:2})]})]) ]});
+    const sumWrap = new D.Table({ width:DX(W), columnWidths:[6600,438,7800], layout:FIX, borders:noB, rows:[ new D.TableRow({children:[
+      new D.TableCell({borders:noB, width:DX(6600), children:[ring]}), new D.TableCell({borders:noB, width:DX(438), children:[P(T(''))]}), new D.TableCell({borders:noB, width:DX(7800), children:[jt]}) ]}) ]});
+    const COLS=[560,2200,700,2900,1400,1600,1100,4378];
+    const HEAD=['No','Hari, Tanggal','Shift','Petugas Piket','Waktu Piket (WIB)','Status Absensi','Pemohon','Output / Hasil Piket'];
+    const dataRows = R.days.map((x,i)=> new D.TableRow({cantSplit:false, children:[
+      cell(P(T(i+1),{alignment:C}),COLS[0]), cell(P(T(`${x.hari}, ${x.tanggal}`)),COLS[1]), cell(P(T(x.shift),{alignment:C}),COLS[2]),
+      cell(x.names.length ? x.names.map(n=>P(T(n))) : [P(T('-'))],COLS[3]), cell(P(T(waktuPiket(x)),{alignment:C}),COLS[4]),
+      cell(P(T(statusAbsen(x))),COLS[5]),
+      cell([P(T(x.pemohon),{alignment:C}), ...(x.pemohon?[P(T(`(${x.offline} off / ${x.online} on)`,{size:16}),{alignment:C})]:[])],COLS[6]),
+      cell(lines(x.output||'-'),COLS[7]) ]}));
+    const tabel = new D.Table({ width:DX(W), columnWidths:COLS, layout:FIX, rows:[
+      new D.TableRow({tableHeader:true, children: HEAD.map((h,i)=>cell(P(T(h,{bold:true}),{alignment:C}),COLS[i],{shading:shade}))}), ...dataRows ]});
+    const ttdLines = [P(T(`Pacitan, ${R.tglTtd}`),{alignment:C}), P(T('Mengetahui,'),{alignment:C})];
+    if(REKAP_TTD.jabatan) ttdLines.push(P(T(REKAP_TTD.jabatan),{alignment:C}));
+    ttdLines.push(P(T(''),{spacing:{after:1000}}), P(T(REKAP_TTD.nama||'(.................................)',{bold:true, underline: REKAP_TTD.nama?{}:undefined}),{alignment:C}));
+    const ttd = new D.Table({ width:DX(W), columnWidths:[9338,5500], layout:FIX, borders:noB, rows:[ new D.TableRow({cantSplit:true, children:[
+      new D.TableCell({borders:noB, width:DX(9338), children:[P(T(''))]}), new D.TableCell({borders:noB, width:DX(5500), children:ttdLines}) ]}) ]});
+    const footer = new D.Footer({ children:[ new D.Paragraph({ tabStops:[{type:D.TabStopType.RIGHT, position:W}],
+      border:{top:{style:D.BorderStyle.SINGLE, size:4, color:'999999', space:4}},
+      children:[ T(FOOTER_DOK,{size:17, color:'555555'}), new D.TextRun({children:[new D.Tab(), waktuCetak()], font:F, size:17, color:'555555'}) ] }) ] });
+    const doc = new D.Document({ sections:[{ properties:{ page:{ size:{width:11906, height:16838, orientation:D.PageOrientation.LANDSCAPE}, margin:{top:900, bottom:900, left:1000, right:1000, footer:450} } },
+      footers:{ default: footer },
+      children:[ ...judul, P(T(''),{spacing:{after:60}}), P([T('Periode: ',{bold:true}), T(R.label)]),
+        H('A. Ringkasan'), sumWrap, H('B. Rincian Harian dan Output Piket'), tabel, P(T(''),{spacing:{after:200}}), ttd ] }] });
+    const blob = await D.Packer.toBlob(doc);
+    downloadBlob(blob, `Rekap_Bulanan_Piket_PTSP_${fileBulan(year, month)}.docx`);
+    toast('Rekap bulanan (Word) berhasil dibuat.');
+  }catch(e){ console.warn(e); toast('Gagal membuat Word — periksa koneksi internet, atau pilih PDF.'); }
+}
+async function downloadRekapBulanXlsx(year, month){
+  const isos = cekHariBulan(year, month); if(!isos.length) return;
+  const R = rekapBulanData(year, month);
+  try{
+    toast('Menyiapkan rekap bulanan (Excel)...');
+    await loadScript(LIB_XLSX);
+    const kop = t => [[t],['PELAYANAN TERINTEGRASI SATU PINTU'],['KOMISI PEMILIHAN UMUM KABUPATEN PACITAN'],[`Periode: ${R.label}`],[]];
+    const head=['No','Hari','Tanggal','Shift','Petugas Piket','Mulai','Selesai','Status Absensi','Ganti Petugas','Jumlah Pemohon','Offline','Online','Selesai','Proses PPID','Lainnya','Output / Hasil Piket'];
+    const data=R.days.map((x,i)=>[i+1, x.hari, x.tanggal, x.shift, x.names.join(', '), x.mulai||'-', x.selesai||'-', x.sudah?'Sudah absen':'Belum absen', x.ganti?'Ya':'', x.pemohon, x.offline, x.online, x.cnt['Selesai'], x.cnt['Sedang dalam proses PPID'], x.cnt['Lainnya'], x.output||'-']);
+    const n=data.length, r0=6, r1=r0+n-1; // baris data di Excel (1-based): header di baris 6
+    const tot=['','','','','TOTAL','','','','', ...['J','K','L','M','N','O'].map(c=>({f:`SUM(${c}${r0+1}:${c}${r1+1})`}))];
+    const ws1=XLSX.utils.aoa_to_sheet([...kop('REKAP BULANAN PETUGAS PIKET'), head, ...data, tot]);
+    ws1['!cols']=[5,9,18,7,34,8,8,14,9,10,8,8,9,11,9,60].map(w=>({wch:w}));
+    ws1['!merges']=[0,1,2,3].map(r=>({s:{r,c:0},e:{r,c:head.length-1}}));
+    const ring=[['RINGKASAN'],[`Periode: ${R.label}`],[], ['Uraian','Jumlah'], ...rekapRingkas(R).map(([k,v])=>[k.trim(), v]), [], ['Jenis Layanan','Jumlah'], ...rekapJenis(R)];
+    const ws2=XLSX.utils.aoa_to_sheet(ring); ws2['!cols']=[{wch:44},{wch:10}];
+    const ph=['No','Hari, Tanggal','No. Antrian','Nama','Jenis Layanan','Keperluan','Status Pelayanan','Keterangan','Jam Datang','Jam Selesai'];
+    const pd=R.pemohon.map((r,i)=>[i+1, tglPanjang(r.tanggal), r.noAntrian, r.nama, jenisTampil(r), r.keperluan, r.status||'Belum diisi', r.keterangan||'', r.waktuDaftar||'', r.waktuSelesai||'']);
+    const ws3=XLSX.utils.aoa_to_sheet([...kop('RINCIAN PEMOHON / PENERIMA LAYANAN'), ph, ...pd]);
+    ws3['!cols']=[5,26,10,26,36,42,22,24,9,9].map(w=>({wch:w}));
+    ws3['!merges']=[0,1,2,3].map(r=>({s:{r,c:0},e:{r,c:ph.length-1}}));
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws1, 'Rekap Harian');
+    XLSX.utils.book_append_sheet(wb, ws2, 'Ringkasan');
+    XLSX.utils.book_append_sheet(wb, ws3, 'Rincian Pemohon');
+    XLSX.writeFile(wb, `Rekap_Bulanan_Piket_PTSP_${fileBulan(year, month)}.xlsx`);
+    toast('Rekap bulanan (Excel) berhasil dibuat.');
+  }catch(e){ console.warn(e); toast('Gagal membuat Excel — periksa koneksi internet.'); }
+}
+function printLaporan(iso){ printReport(laporanHTML(laporanData(iso)), 'A4 portrait'); }
+function laporanWordParts(L){
     const D = window.docx;
     const F = 'Arial';
     const T = (text, o={}) => new D.TextRun(Object.assign({text: String(text==null?'':text), font:F, size:23}, o));
@@ -907,10 +1117,18 @@ async function downloadLaporanWord(iso){
     const footer = new D.Footer({ children:[ new D.Paragraph({ tabStops:[{type:D.TabStopType.RIGHT, position:9606}],
       border:{top:{style:D.BorderStyle.SINGLE, size:4, color:'999999', space:4}},
       children:[ T(FOOTER_DOK,{size:17, color:'555555'}), new D.TextRun({children:[new D.Tab(), waktuCetak()], font:F, size:17, color:'555555'}) ] }) ] });
-    const doc = new D.Document({ sections:[{ properties:{ page:{ size:{width:11906, height:16838}, margin:{top:1000, bottom:1000, left:1200, right:1100, footer:500} } },
-      footers:{ default: footer },
-      children:[ ...judul, info, H('A. Rekapitulasi Pelayanan'), rekap, H('B. Daftar Pelayanan'), daftar,
-        P(T(''),{alignment:D.AlignmentType.CENTER, spacing:{before:200, after:0}}), P(T(`Pacitan, ${L.tanggal}`),{alignment:D.AlignmentType.CENTER, spacing:{before:120, after:120}}), ttd ] }] });
+    return { children: [ ...judul, info, H('A. Rekapitulasi Pelayanan'), rekap, H('B. Daftar Pelayanan'), daftar,
+        P(T(''),{alignment:D.AlignmentType.CENTER, spacing:{before:200, after:0}}), P(T(`Pacitan, ${L.tanggal}`),{alignment:D.AlignmentType.CENTER, spacing:{before:120, after:120}}), ttd ], footer };
+}
+const LAP_PAGE = { size:{width:11906, height:16838}, margin:{top:1000, bottom:1000, left:1200, right:1100, footer:500} };
+async function downloadLaporanWord(iso){
+  const L = laporanData(iso);
+  try{
+    toast('Menyiapkan dokumen Word...');
+    await loadScript(LIB_DOCX);
+    const D = window.docx;
+    const pt = laporanWordParts(L);
+    const doc = new D.Document({ sections:[{ properties:{ page: LAP_PAGE }, footers:{ default: pt.footer }, children: pt.children }] });
     const blob = await D.Packer.toBlob(doc);
     downloadBlob(blob, `Laporan_Harian_Piket_PTSP_${L.iso}.docx`);
     toast('Laporan Word berhasil dibuat.');
@@ -943,7 +1161,7 @@ const ICON = {
 };
 const TABS = {
   absensi:   {title:'Absensi Piket', lead:'Isi setelah piket selesai. Petugas, shift, dan output terisi otomatis dari jadwal dan Daftar Hadir Pemohon.', html:()=>absenFormHTML(), bind:()=>bindAbsenForm()},
-  monitoring:{title:'Monitoring Absensi', lead:'Rekap absensi per bulan, jumlah pemohon, dan Laporan Harian (Word/PDF).', html:()=>`<div class="stats" id="monStats"></div>${monitorHTML()}`, bind:()=>bindMonitor()},
+  monitoring:{title:'Monitoring Absensi', lead:'Rekap absensi per bulan, jumlah pemohon, Laporan Harian (Word/PDF), serta unduhan Laporan Harian & Rekap 1 bulan.', html:()=>`<div class="stats" id="monStats"></div>${monitorHTML()}`, bind:()=>bindMonitor()},
   jadwal:    {title:'Jadwal Piket', lead:'Satu shift berlaku selama satu minggu (Senin–Jumat). Sorot nama untuk melihat jadwal Anda.', html:()=>jadwalHTML(), bind:()=>bindJadwal()},
 };
 let currentTab = 'absensi';
