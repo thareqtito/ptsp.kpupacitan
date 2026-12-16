@@ -1124,7 +1124,7 @@ function getMonday(d){
   const dt=new Date(d); const day=dt.getDay(); const diff=(day===0?-6:1)-day;
   dt.setDate(dt.getDate()+diff); dt.setHours(0,0,0,0); return dt;
 }
-const PTSP_MULAI = '2026-12-06'; // PTSP mulai beroperasi — hari sebelum tanggal ini tidak dihitung di monitoring/rekap absensi
+const PTSP_MULAI = '2026-11-06'; // PTSP mulai beroperasi — hari sebelum tanggal ini tidak dihitung di monitoring/rekap absensi
 const SHIFT_ANCHOR_MONDAY = new Date(2026,9,5); // Senin 5 Oktober 2026 = awal Shift 1
 function isTrueFlag(v){
   if(v===true) return true;
