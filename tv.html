@@ -165,7 +165,7 @@ function umumkan(t, paksa){
 // ---------- data ----------
 let data=null, open=false, hbLocal=0, calledOrder=[], lastMain=null, firstLoad=true, lastUlang=null;
 function apply(root,path,val){ const p=String(path||'/').split('/').filter(Boolean); if(!p.length) return val; root=(root&&typeof root==='object')?root:{}; let o=root;
-  for(let i=0;i<p.length-1;i++){ if(!o[p[i]]||typeof o[p[i]]!=='object') o[p[i]]={}; o=o[p[i]]; } if(val===null) delete o[p.at(-1)]; else o[p.at(-1)]=val; return root; }
+  for(let i=0;i<p.length-1;i++){ if(!o[p[i]]||typeof o[p[i]]!=='object') o[p[i]]={}; o=o[p[i]]; } if(val===null) delete o[p[p.length-1]]; else o[p[p.length-1]]=val; return root; }
 function tickets(){
   const st=data&&data.state; if(!st||st.hari!==iso(new Date())) return [];
   const t=Object.entries(st.tickets||{}).map(([kode,v])=>Object.assign({kode},v));
@@ -178,7 +178,7 @@ function render(){
   // urutan panggilan: yang baru menjadi "dipanggil" dianggap paling akhir dipanggil
   calledOrder=calledOrder.filter(k=>called.some(c=>c.kode===k));
   called.forEach(c=>{ if(!calledOrder.includes(c.kode)) calledOrder.push(c.kode); });
-  const mainKode=calledOrder.at(-1), main=called.find(c=>c.kode===mainKode);
+  const mainKode=calledOrder[calledOrder.length-1], main=called.find(c=>c.kode===mainKode);
   const big=$('bigNo');
   if(main){
     if(main.kode!==lastMain){ big.textContent=main.kode; big.classList.remove('empty','pop'); void big.offsetWidth; big.classList.add('pop');
@@ -205,23 +205,42 @@ function render(){
   $('off').classList.toggle('show', !data && !on);
   firstLoad=false;
 }
-let es=null, sinyal=0;
+let es=null, sinyal=0, hbSebelum=null;
 function connect(){
   if(es) try{ es.close(); }catch(e){}
   es=new EventSource(`${FIREBASE_URL}/${FIREBASE_PATH}.json`); sinyal=Date.now();
   const on=(ev,patch)=>{ sinyal=Date.now(); let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } if(!m) return;
     if(patch&&m.data&&typeof m.data==='object') Object.entries(m.data).forEach(([k,v])=>{ data=apply(data,(m.path==='/'?'':m.path)+'/'+k,v); });
     else data=apply(data,m.path,m.data);
-    if(String(m.path).startsWith('/hb')||(m.data&&typeof m.data==='object'&&'hb' in m.data)) hbLocal=Date.now();
+    // detak dianggap baru hanya bila nilainya BERUBAH (snapshot awal berisi detak lama tidak dihitung)
+    const hbBaru=data&&data.hb; if(typeof hbBaru==='number' && hbBaru!==hbSebelum){ if(hbSebelum!==null) hbLocal=Date.now(); hbSebelum=hbBaru; }
     open=true; render(); };
   es.addEventListener('put',e=>on(e,false)); es.addEventListener('patch',e=>on(e,true));
   es.addEventListener('keep-alive',()=>{ open=true; sinyal=Date.now(); });
   es.addEventListener('open',()=>{ open=true; sinyal=Date.now(); render(); });
   es.addEventListener('error',()=>{ open=(es.readyState===1); render(); });
+  es.addEventListener('cancel',()=>{ open=false; render(); });
 }
+// Cadangan: cek detak server langsung tiap 20 detik (tidak bergantung pada aliran real-time).
+// Bila nilai detak berubah, berarti server antrean di resepsionis hidup -> status LIVE.
+let hbCek=null, offSejak=0;
+async function cekDetak(){
+  try{
+    const r=await fetch(`${FIREBASE_URL}/${FIREBASE_PATH}/hb.json?_=${Date.now()}`,{cache:'no-store'});
+    if(!r.ok) return;
+    const v=await r.json();
+    if(typeof v==='number'){ if(hbCek!==null && v!==hbCek){ hbLocal=Date.now(); open=true; } hbCek=v; }
+    render();
+  }catch(e){}
+}
+setInterval(cekDetak, 20000); setTimeout(cekDetak, 3000);
 connect();
 // koneksi dibuka ulang otomatis bila 60 detik tanpa sinyal (mis. Wi-Fi sempat putus / PC habis sleep)
-setInterval(()=>{ render(); if(es&&(es.readyState===2||Date.now()-sinyal>60000)) connect(); }, 5000);
+setInterval(()=>{ render();
+  if(live()) offSejak=0; else if(!offSejak) offSejak=Date.now();
+  const macet = offSejak && Date.now()-offSejak>60000;
+  if(es&&(es.readyState===2||Date.now()-sinyal>60000||macet)){ offSejak=macet?Date.now():offSejak; connect(); }
+}, 5000);
 window.addEventListener('online',()=>connect());
 // muat ulang otomatis tiap pergantian hari (pukul 00.05)
 setInterval(()=>{ const n=new Date(); if(n.getHours()===0&&n.getMinutes()===5) location.reload(); }, 60000);
