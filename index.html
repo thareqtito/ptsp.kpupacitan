@@ -281,7 +281,7 @@ footer{flex:0 0 auto;min-height:60px;display:flex;align-items:center;justify-con
 .rk-scroll{overflow-x:auto;}
 .rk-table{font-size:13px;min-width:1100px;}
 .rk-table td{vertical-align:top;}
-.lp-btns{white-space:nowrap;}.mon-act{display:inline-flex;gap:10px;flex-wrap:wrap;}.fmt-menu{position:fixed;z-index:9999;background:#fff;border:1.5px solid #e0c4ca;border-radius:12px;box-shadow:0 10px 28px rgba(60,0,10,.22);padding:6px;min-width:210px;}.fmt-menu .fm-h{font-size:12px;font-weight:800;color:#7a1428;padding:6px 10px 4px;}.fmt-menu button{display:block;width:100%;text-align:left;background:#fff;border:none;border-radius:8px;padding:10px 12px;font-weight:700;font-size:14px;color:#3b0a14;cursor:pointer;}.fmt-menu button:hover{background:#fff6e2;}
+.lp-btns{white-space:nowrap;}.badge.libur{background:#fdecc8;color:#8a5a00;}tr.libur td{background:#fffaf0;color:#8a6d3b;}.mon-act{display:inline-flex;gap:10px;flex-wrap:wrap;}.fmt-menu{position:fixed;z-index:9999;background:#fff;border:1.5px solid #e0c4ca;border-radius:12px;box-shadow:0 10px 28px rgba(60,0,10,.22);padding:6px;min-width:210px;}.fmt-menu .fm-h{font-size:12px;font-weight:800;color:#7a1428;padding:6px 10px 4px;}.fmt-menu button{display:block;width:100%;text-align:left;background:#fff;border:none;border-radius:8px;padding:10px 12px;font-weight:700;font-size:14px;color:#3b0a14;cursor:pointer;}.fmt-menu button:hover{background:#fff6e2;}
 .mini-btn{background:#fff;border:1.5px solid var(--red);color:#7a1428;padding:5px 10px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;margin:2px;}
 .mini-btn:hover{background:var(--gold);}
 
@@ -1125,6 +1125,39 @@ function getMonday(d){
   dt.setDate(dt.getDate()+diff); dt.setHours(0,0,0,0); return dt;
 }
 const PTSP_MULAI = '2026-11-09'; // PTSP mulai beroperasi — hari sebelum tanggal ini tidak dihitung di monitoring/rekap absensi
+/* Hari libur nasional & cuti bersama (SKB 3 Menteri) — pada tanggal ini TIDAK ADA jadwal piket/absensi.
+   SKB 2026 (sisa tahun) & SKB No. 1205/3/2 Tahun 2026 untuk tahun 2027. Tambahkan baris baru tiap terbit SKB tahun berikutnya. */
+const LIBUR_SKB = {
+  '2026-12-24':['Cuti Bersama','Hari Raya Natal'],
+  '2026-12-25':['Libur Nasional','Hari Raya Natal'],
+  '2027-01-01':['Libur Nasional','Tahun Baru 2027 Masehi'],
+  '2027-01-05':['Libur Nasional','Isra Mikraj Nabi Muhammad SAW 1448 H'],
+  '2027-02-05':['Cuti Bersama','Tahun Baru Imlek 2578 Kongzili'],
+  '2027-02-06':['Libur Nasional','Tahun Baru Imlek 2578 Kongzili'],
+  '2027-03-08':['Libur Nasional','Hari Suci Nyepi Tahun Baru Saka 1949'],
+  '2027-03-09':['Cuti Bersama','Idulfitri 1448 H'],
+  '2027-03-10':['Libur Nasional','Idulfitri 1448 H'],
+  '2027-03-11':['Libur Nasional','Idulfitri 1448 H'],
+  '2027-03-12':['Cuti Bersama','Idulfitri 1448 H'],
+  '2027-03-15':['Cuti Bersama','Idulfitri 1448 H'],
+  '2027-03-25':['Cuti Bersama','Wafat Yesus Kristus'],
+  '2027-03-26':['Libur Nasional','Wafat Yesus Kristus'],
+  '2027-03-28':['Libur Nasional','Kebangkitan Yesus Kristus (Paskah)'],
+  '2027-05-01':['Libur Nasional','Hari Buruh Internasional'],
+  '2027-05-06':['Libur Nasional','Kenaikan Yesus Kristus'],
+  '2027-05-17':['Libur Nasional','Iduladha 1448 H'],
+  '2027-05-18':['Cuti Bersama','Iduladha 1448 H'],
+  '2027-05-19':['Cuti Bersama','Hari Raya Waisak 2571 BE'],
+  '2027-05-20':['Libur Nasional','Hari Raya Waisak 2571 BE'],
+  '2027-06-01':['Libur Nasional','Hari Lahir Pancasila'],
+  '2027-06-06':['Libur Nasional','1 Muharam Tahun Baru Islam 1449 H'],
+  '2027-08-15':['Libur Nasional','Maulid Nabi Muhammad SAW'],
+  '2027-08-17':['Libur Nasional','Hari Kemerdekaan Republik Indonesia'],
+  '2027-12-24':['Cuti Bersama','Hari Raya Natal'],
+  '2027-12-25':['Libur Nasional','Hari Raya Natal'],
+  '2027-12-26':['Libur Nasional','Isra Mikraj Nabi Muhammad SAW 1449 H'],
+};
+function liburPada(iso){ const v = LIBUR_SKB[iso]; return v ? {jenis:v[0], ket:v[1], teks:`${v[0]} – ${v[1]}`} : null; }
 const SHIFT_ANCHOR_MONDAY = new Date(2026,9,5); // Senin 5 Oktober 2026 = awal Shift 1
 function isTrueFlag(v){
   if(v===true) return true;
@@ -1279,6 +1312,11 @@ function bindMonitor(){
       const match = all.filter(r=> dateKey(r.tanggal)===dateKey(dateStr)).pop();
       const defaultNames = (SCHEDULE[shift] && SCHEDULE[shift][hari]) ? SCHEDULE[shift][hari].join(', ') : '-';
       const namaTampil = (match && match.namaPetugas) ? match.namaPetugas : defaultNames;
+      const lib = liburPada(isoDate(target));
+      if(lib && !match){ // hari libur/cuti bersama: tidak ada jadwal piket, tidak dihitung belum absen
+        rows += `<tr class="libur"><td>-</td><td>${hari}<br><small>${dateStr}</small></td><td><i>Tidak ada jadwal piket</i></td><td>-</td><td>-</td><td><span class="badge libur">Libur</span><div style="font-size:12px;margin-top:4px">${lib.teks}</div></td><td style="text-align:center"><b>${hadirAll.filter(h=>h.tanggal===isoDate(target)).length}</b></td><td>-</td></tr>`;
+        continue;
+      }
       const status = match ? `<span class="badge ok">Sudah Absen</span>` : `<span class="badge no">Belum Absen</span>`;
       const gantiBadge = isTrueFlag(match && match.ganti) ? `<span class="badge warn">Ganti Petugas</span>` : '';
       rows += `<tr><td>Shift ${shift}</td><td>${hari}<br><small>${dateStr}</small></td><td>${namaTampil}</td><td>${match?match.mulai:'-'}</td><td>${match?match.selesai:'-'}</td><td>${status}${gantiBadge}</td><td style="text-align:center"><b>${hadirAll.filter(h=>h.tanggal===isoDate(target)).length}</b></td><td class="lp-btns"><button type="button" class="mini-btn" onclick="downloadLaporanWord('${isoDate(target)}')">📄 Word</button><button type="button" class="mini-btn" onclick="printLaporan('${isoDate(target)}')">🖨️ PDF</button></td></tr>`;
@@ -1937,11 +1975,11 @@ function pilihFormat(btn, judul, opsi){
   m.querySelectorAll('button').forEach(b=>b.addEventListener('click', ()=>{ tutup(); opsi[+b.dataset.i][1](); }));
 }
 // hari kerja (Senin–Jumat) dalam bulan, sampai hari ini
-function hariKerjaBulan(year, month){
+function hariKerjaBulan(year, month, semua){
   const out=[], today=isoDate(new Date()), last=new Date(year, month+1, 0).getDate();
   for(let d=1; d<=last; d++){
     const dt=new Date(year, month, d), dow=dt.getDay(), iso=isoDate(dt);
-    if(dow>=1 && dow<=5 && iso<=today && iso>=PTSP_MULAI) out.push(iso);
+    if(dow>=1 && dow<=5 && iso<=today && iso>=PTSP_MULAI && (semua || !liburPada(iso))) out.push(iso);
   }
   return out;
 }
@@ -1970,9 +2008,9 @@ async function downloadLaporanBulanWord(year, month){
 }
 function rekapBulanData(year, month){
   const d = window.__monData || {all:[], hadir:[]};
-  const days = hariKerjaBulan(year, month).map(iso=>{
-    const L = laporanData(iso), a = L.absen;
-    return { iso, hari:L.hari, tanggal:L.tanggal, shift:L.shift, names:L.names, sudah: !!a, ganti: !!(a && isTrueFlag(a.ganti)),
+  const days = hariKerjaBulan(year, month, true).map(iso=>{
+    const L = laporanData(iso), a = L.absen, lib = liburPada(iso);
+    return { iso, hari:L.hari, tanggal:L.tanggal, shift: (lib && !a) ? '-' : L.shift, names: (lib && !a) ? [] : L.names, libur: (lib && !a) ? lib : null, sudah: !!a, ganti: !!(a && isTrueFlag(a.ganti)),
       mulai: a ? (a.mulai||'') : '', selesai: a ? (a.selesai||'') : '', output: a && a.output ? String(a.output).trim() : '',
       pemohon: L.rows.length, offline: L.rows.filter(r=>!isOnline(r)).length, online: L.rows.filter(isOnline).length, cnt: L.cnt };
   });
@@ -1983,20 +2021,22 @@ function rekapBulanData(year, month){
   const lastIso = days.length ? days[days.length-1].iso : from;
   const mulaiDiBulanIni = PTSP_MULAI > `${fileBulan(year, month)}-01` && PTSP_MULAI.slice(0,7)===fileBulan(year, month);
   return { year, month, label: namaBulan(year, month) + (mulaiDiBulanIni ? ` (PTSP beroperasi mulai ${tglSaja(PTSP_MULAI)})` : ''), days, pemohon, byJenis, st,
-    hariKerja: days.length, sudah: days.filter(x=>x.sudah).length, belum: days.filter(x=>!x.sudah).length, ganti: days.filter(x=>x.ganti).length,
+    hariKerja: days.filter(x=>!x.libur).length, sudah: days.filter(x=>x.sudah).length, belum: days.filter(x=>!x.sudah && !x.libur).length, libur: days.filter(x=>x.libur), ganti: days.filter(x=>x.ganti).length,
     total: pemohon.length, offline: pemohon.filter(r=>!isOnline(r)).length, online: pemohon.filter(isOnline).length,
     tglTtd: tglSaja(lastIso) };
 }
 function rekapRingkas(R){
-  const rows = [['Hari kerja piket (s.d. hari ini)', R.hariKerja],['Sudah absen', R.sudah],['Belum absen', R.belum],['Ganti petugas', R.ganti],
+  const rows = [['Hari kerja piket (s.d. hari ini)', R.hariKerja],['Hari libur nasional / cuti bersama', R.libur.length],['Sudah absen', R.sudah],['Belum absen', R.belum],['Ganti petugas', R.ganti],
     ['Jumlah pemohon / penerima layanan', R.total],['   – Pelayanan offline (meja PTSP)', R.offline],['   – Pelayanan online', R.online],
     ['Status: Selesai', R.st['Selesai']],['Status: Sedang dalam proses PPID', R.st['Sedang dalam proses PPID']],['Status: Lainnya', R.st['Lainnya']]];
   if(R.st['Belum diisi']) rows.push(['Status belum diisi', R.st['Belum diisi']]);
   return rows;
 }
 function rekapJenis(R){ return Object.entries(R.byJenis).sort((a,b)=>b[1]-a[1]); }
-function waktuPiket(x){ return x.sudah ? `${x.mulai||'-'} – ${x.selesai||'-'}` : '-'; }
-function statusAbsen(x){ return x.sudah ? ('Sudah absen' + (x.ganti?' (ganti petugas)':'')) : 'Belum absen'; }
+function waktuPiket(x){ return x.libur ? '-' : x.sudah ? `${x.mulai||'-'} – ${x.selesai||'-'}` : '-'; }
+function statusAbsen(x){ return x.libur ? 'Libur' : x.sudah ? ('Sudah absen' + (x.ganti?' (ganti petugas)':'')) : 'Belum absen'; }
+function outputRekap(x){ return x.libur ? `${x.libur.teks} (tidak ada jadwal piket)` : (x.output||'-'); }
+function catatanLibur(R){ return R.libur.length ? 'Keterangan: hari libur nasional dan cuti bersama sesuai SKB 3 Menteri tidak ada jadwal piket dan tidak dihitung sebagai belum absen — ' + R.libur.map(x=>`${x.hari}, ${x.tanggal} (${x.libur.teks})`).join('; ') + '.' : ''; }
 function printRekapBulan(year, month){
   const isos = cekHariBulan(year, month); if(!isos.length) return;
   const R = rekapBulanData(year, month);
@@ -2011,8 +2051,9 @@ function printRekapBulan(year, month){
   </div>
   <h4>B. Rincian Harian dan Output Piket</h4>
   <table class="lp-table"><thead><tr><th style="width:30px">No</th><th style="width:120px">Hari, Tanggal</th><th style="width:40px">Shift</th><th style="width:150px">Petugas Piket</th><th style="width:78px">Waktu Piket (WIB)</th><th style="width:82px">Status Absensi</th><th style="width:52px">Pemohon</th><th>Output / Hasil Piket</th></tr></thead><tbody>
-  ${R.days.map((x,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${esc(x.hari)}, ${esc(x.tanggal)}</td><td style="text-align:center">${esc(x.shift)}</td><td>${x.names.map(n=>esc(n)).join('<br>')||'-'}</td><td style="text-align:center">${esc(waktuPiket(x))}</td><td>${esc(statusAbsen(x))}</td><td style="text-align:center">${x.pemohon}${x.pemohon?`<br><small>(${x.offline} off / ${x.online} on)</small>`:''}</td><td>${x.output?esc(x.output).replace(/\n/g,'<br>'):'-'}</td></tr>`).join('')}
+  ${R.days.map((x,i)=>`<tr${x.libur?' style="background:#fff6e0"':''}><td style="text-align:center">${i+1}</td><td>${esc(x.hari)}, ${esc(x.tanggal)}</td><td style="text-align:center">${esc(x.shift)}</td><td>${x.libur?'<i>Tidak ada jadwal piket</i>':(x.names.map(n=>esc(n)).join('<br>')||'-')}</td><td style="text-align:center">${esc(waktuPiket(x))}</td><td>${esc(statusAbsen(x))}</td><td style="text-align:center">${x.pemohon}${x.pemohon?`<br><small>(${x.offline} off / ${x.online} on)</small>`:''}</td><td>${x.libur?`<i>${esc(outputRekap(x))}</i>`:(x.output?esc(x.output).replace(/\n/g,'<br>'):'-')}</td></tr>`).join('')}
   </tbody></table>
+  ${R.libur.length?`<p style="margin-top:8px;font-size:9pt;font-style:italic">${esc(catatanLibur(R))}</p>`:''}
 `;
   printReport(html, 'A4 landscape', 'font-size:10pt');
 }
@@ -2051,10 +2092,10 @@ async function downloadRekapBulanWord(year, month){
     const HEAD=['No','Hari, Tanggal','Shift','Petugas Piket','Waktu Piket (WIB)','Status Absensi','Pemohon','Output / Hasil Piket'];
     const dataRows = R.days.map((x,i)=> new D.TableRow({cantSplit:false, children:[
       cell(P(T(i+1),{alignment:C}),COLS[0]), cell(P(T(`${x.hari}, ${x.tanggal}`)),COLS[1]), cell(P(T(x.shift),{alignment:C}),COLS[2]),
-      cell(x.names.length ? x.names.map(n=>P(T(n))) : [P(T('-'))],COLS[3]), cell(P(T(waktuPiket(x)),{alignment:C}),COLS[4]),
+      cell(x.libur ? [P(T('Tidak ada jadwal piket',{italics:true}))] : (x.names.length ? x.names.map(n=>P(T(n))) : [P(T('-'))]),COLS[3]), cell(P(T(waktuPiket(x)),{alignment:C}),COLS[4]),
       cell(P(T(statusAbsen(x))),COLS[5]),
       cell([P(T(x.pemohon),{alignment:C}), ...(x.pemohon?[P(T(`(${x.offline} off / ${x.online} on)`,{size:16}),{alignment:C})]:[])],COLS[6]),
-      cell(lines(x.output||'-'),COLS[7]) ]}));
+      cell(x.libur ? [P(T(outputRekap(x),{italics:true}))] : lines(x.output||'-'),COLS[7]) ]}));
     const tabel = new D.Table({ width:DX(W), columnWidths:COLS, layout:FIX, rows:[
       new D.TableRow({tableHeader:true, children: HEAD.map((h,i)=>cell(P(T(h,{bold:true}),{alignment:C}),COLS[i],{shading:shade}))}), ...dataRows ]});
     const footer = new D.Footer({ children:[ new D.Paragraph({ tabStops:[{type:D.TabStopType.RIGHT, position:W}],
@@ -2063,7 +2104,7 @@ async function downloadRekapBulanWord(year, month){
     const doc = new D.Document({ sections:[{ properties:{ page:{ size:{width:11906, height:16838, orientation:D.PageOrientation.LANDSCAPE}, margin:{top:900, bottom:900, left:1000, right:1000, footer:450} } },
       footers:{ default: footer },
       children:[ ...judul, P(T(''),{spacing:{after:60}}), P([T('Periode: ',{bold:true}), T(R.label)]),
-        H('A. Ringkasan'), sumWrap, H('B. Rincian Harian dan Output Piket'), tabel ] }] });
+        H('A. Ringkasan'), sumWrap, H('B. Rincian Harian dan Output Piket'), tabel, ...(R.libur.length?[P(T(catatanLibur(R),{italics:true,size:18}),{spacing:{before:120}})]:[]) ] }] });
     const blob = await D.Packer.toBlob(doc);
     downloadBlob(blob, `Rekap_Bulanan_Piket_PTSP_${fileBulan(year, month)}.docx`);
     toast('Rekap bulanan (Word) berhasil dibuat.');
@@ -2077,10 +2118,10 @@ async function downloadRekapBulanXlsx(year, month){
     await loadScript(LIB_XLSX);
     const kop = t => [[t],['PELAYANAN TERINTEGRASI SATU PINTU'],['KOMISI PEMILIHAN UMUM KABUPATEN PACITAN'],[`Periode: ${R.label}`],[]];
     const head=['No','Hari','Tanggal','Shift','Petugas Piket','Mulai','Selesai','Status Absensi','Ganti Petugas','Jumlah Pemohon','Offline','Online','Selesai','Proses PPID','Lainnya','Output / Hasil Piket'];
-    const data=R.days.map((x,i)=>[i+1, x.hari, x.tanggal, x.shift, x.names.join(', '), x.mulai||'-', x.selesai||'-', x.sudah?'Sudah absen':'Belum absen', x.ganti?'Ya':'', x.pemohon, x.offline, x.online, x.cnt['Selesai'], x.cnt['Sedang dalam proses PPID'], x.cnt['Lainnya'], x.output||'-']);
+    const data=R.days.map((x,i)=>[i+1, x.hari, x.tanggal, x.shift, x.libur?'Tidak ada jadwal piket':x.names.join(', '), x.libur?'-':(x.mulai||'-'), x.libur?'-':(x.selesai||'-'), statusAbsen(x), x.ganti?'Ya':'', x.pemohon, x.offline, x.online, x.cnt['Selesai'], x.cnt['Sedang dalam proses PPID'], x.cnt['Lainnya'], outputRekap(x)]);
     const n=data.length, r0=6, r1=r0+n-1; // baris data di Excel (1-based): header di baris 6
     const tot=['','','','','TOTAL','','','','', ...['J','K','L','M','N','O'].map(c=>({f:`SUM(${c}${r0+1}:${c}${r1+1})`}))];
-    const ws1=XLSX.utils.aoa_to_sheet([...kop('REKAP BULANAN PETUGAS PIKET'), head, ...data, tot]);
+    const ws1=XLSX.utils.aoa_to_sheet([...kop('REKAP BULANAN PETUGAS PIKET'), head, ...data, tot, ...(R.libur.length?[[],[catatanLibur(R)]]:[])]);
     ws1['!cols']=[5,9,18,7,34,8,8,14,9,10,8,8,9,11,9,60].map(w=>({wch:w}));
     ws1['!merges']=[0,1,2,3].map(r=>({s:{r,c:0},e:{r,c:head.length-1}}));
     const ring=[['RINGKASAN'],[`Periode: ${R.label}`],[], ['Uraian','Jumlah'], ...rekapRingkas(R).map(([k,v])=>[k.trim(), v]), [], ['Jenis Layanan','Jumlah'], ...rekapJenis(R)];
